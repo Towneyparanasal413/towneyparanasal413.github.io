@@ -147,7 +147,7 @@ test('新方案和建议元数据完整往返，错误收入拆分和日期拒�
   assert.throws(()=>validate(state),/建议与计划/)
 })
 
-test('Edge IndexedDB 实测原位迁移、跨窗口写入冲突及损坏记录恢复', {skip:!process.env.JILIU_DATA_BROWSER_DIR,timeout:45000}, async()=>{
+test('Edge IndexedDB 实测原位迁移、跨窗口写入冲突、未来账本保护及损坏记录恢复', {skip:!process.env.JILIU_DATA_BROWSER_DIR,timeout:45000}, async()=>{
   const [{createServer},{readFile,mkdir,mkdtemp},{spawn},path]=await Promise.all([
     import('node:http'),import('node:fs/promises'),import('node:child_process'),import('node:path')
   ])
@@ -230,6 +230,11 @@ test('Edge IndexedDB 实测原位迁移、跨窗口写入冲突及损坏记录�
     const winner=await evaluate(left,raw)
     const retained={...baseline,rev:20,version:3,settings:{...baseline.settings,strategy:results[0]==='saved'?'窗口一':'窗口二'}}
     assert.deepEqual(winner,retained)
+    const future={...winner,version:VERSION+1,rev:21,futureField:'仅新版读取的虚构内容'}
+    await evaluate(left,`(${put})(${JSON.stringify(future)})`)
+    await assert.rejects(()=>evaluate(right,'store.readStoreRevision(db)'),/由更新版本的积流创建/)
+    await assert.rejects(()=>evaluate(right,`store.writeStore(db,${JSON.stringify({...winner,rev:22})},21)`),/由更新版本的积流创建/)
+    assert.deepEqual(await evaluate(left,raw),future)
     await evaluate(left,`(${put})({version:3,rev:'损坏的修订号'})`)
     await assert.rejects(()=>evaluate(right,'store.readStore(db)'),/版本或时间/)
     assert.equal(await evaluate(right,'store.readStoreRevision(db)'),null)

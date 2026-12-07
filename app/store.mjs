@@ -163,7 +163,13 @@ function readRaw(db) {
   })
 }
 const storedRevision=record=>record===undefined?0:revision(record?.rev)?record.rev:null
-export const readStoreRevision=async db=>storedRevision(await readRaw(db))
+const isFutureRecord=record=>Number.isSafeInteger(record?.version)&&record.version>VERSION
+const futureRecordError=()=>Error('本机账本由更新版本的积流创建，已保留。请联网更新积流后再恢复。')
+export async function readStoreRevision(db) {
+  const record=await readRaw(db)
+  if (isFutureRecord(record)) throw futureRecordError()
+  return storedRevision(record)
+}
 export async function readStore(db) {
   const record=await readRaw(db)
   return record===undefined?empty():migrate(record)
@@ -179,6 +185,11 @@ export function writeStore(db,state,expected) {
     let conflict=false
     let writeError=null
     read.onsuccess=()=>{
+      if (isFutureRecord(read.result)) {
+        writeError=futureRecordError()
+        transaction.abort()
+        return
+      }
       if (storedRevision(read.result)!==expected) { conflict=true; transaction.abort(); return }
       try {store.put(state,'state')}
       catch (error) {writeError=error;transaction.abort()}

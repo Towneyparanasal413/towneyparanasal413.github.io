@@ -35,6 +35,7 @@ const changeLabels={opening:'期初录入',unknown:'待核对',flow:'已核对�
 const changeLabel=c=>flowKinds[c.flowKind]??changeLabels[c.type]
 let db=null, state=empty(), saved=null, readError='', offline='正在准备离线缓存', updateLabel='', appVersion='', page='home', tab='income', draft=null, busy=false, timer
 let actionsInFlight=0
+let pendingBackupAt=null
 const versionText=()=>`积流${appVersion?` V${appVersion}`:''}${updateLabel?` · ${updateLabel}`:''}`
 let historyLimit=20
 let goalToOpen=null
@@ -597,7 +598,15 @@ async function backup(mode) {
   const at=time()
   download(encode({...state,lastBackup:at},at),'application/json',`积流完整备份-${today()}.json`)
   if(mode==='before-restore') {toast('备份已生成，请确认文件已保存');return}
-  await commit(next=>{next.lastBackup=at},'备份已生成，请确认文件已保存')
+  pendingBackupAt=at
+  await settings()
+}
+
+async function confirmBackup() {
+  if(!pendingBackupAt||saved)return
+  const at=pendingBackupAt
+  await commit(next=>{next.lastBackup=at},'已记录此次备份')
+  pendingBackupAt=null
   await settings()
 }
 
@@ -605,7 +614,8 @@ async function settings() {
   let persistence='浏览器未授予持久存储'
   try {if(await navigator.storage?.persisted?.())persistence='浏览器已授予持久存储'} catch { /* Optional API */ }
   const old=!state.lastBackup||Date.now()-Date.parse(state.lastBackup)>14*86400000
-  modal('设置与备份',`<div class="fields">${select('theme','外观',{auto:'跟随系统',light:'浅色',dark:'深色'},state.settings.theme)}<div class="inset"><h3>本机账本</h3><p class="small" id="settings-offline">${esc(offline)}</p><p class="small">${persistence} · 最近备份 ${state.lastBackup?dateTime(state.lastBackup):'暂无'}</p></div>${notice(old?'重要更新和换设备前，请导出完整备份。':'清除站点数据或换设备后，可从完整备份恢复。')}<div class="wrap">${btn('导出完整备份','backup',{cls:''})}${btn('从备份恢复','restore')}${btn('导出资产 CSV','csv')}${navigator.storage?.persist?btn('申请持久存储','persist'):''}</div><p class="small">JSON 包含全部财务数据，请妥善保存。CSV 用来查看资产历史。</p><div class="muted-action"><p class="small" id="update-label">${esc(versionText())}</p>${quiet('检查更新','check-update')}${!saved?quiet('体验演示','demo'):''}</div></div>`)
+  const confirmation=pendingBackupAt&&!saved?`<div class="notice"><p>请在「文件」或下载位置核对备份文件。保存成功后，再标记此次备份。</p><div class="tiny-gap">${quiet('已保存备份','confirm-backup')}</div></div>`:''
+  modal('设置与备份',`<div class="fields">${select('theme','外观',{auto:'跟随系统',light:'浅色',dark:'深色'},state.settings.theme)}<div class="inset"><h3>本机账本</h3><p class="small" id="settings-offline">${esc(offline)}</p><p class="small">${persistence} · 最近备份 ${state.lastBackup?dateTime(state.lastBackup):'暂无'}</p></div>${notice(old?'重要更新和换设备前，请导出完整备份。':'清除站点数据或换设备后，可从完整备份恢复。')}<div class="wrap">${btn('导出完整备份','backup',{cls:''})}${btn('从备份恢复','restore')}${btn('导出资产 CSV','csv')}${navigator.storage?.persist?btn('申请持久存储','persist'):''}</div>${confirmation}<p class="small">JSON 包含全部财务数据，请妥善保存。CSV 用来查看资产历史。</p><div class="muted-action"><p class="small" id="update-label">${esc(versionText())}</p>${quiet('检查更新','check-update')}${!saved?quiet('体验演示','demo'):''}</div></div>`)
   $('[name=theme]',dlg).onchange=async event=>{
     try {await commit(next=>{next.settings.theme=event.target.value},'外观已更新')}
     catch(e){toast(e.message);event.target.value=state.settings.theme}
@@ -624,7 +634,7 @@ async function restoreFile(file) {
     try {
       const next={...data,rev:(expected??0)+1}
       await writeStore(db,next,expected)
-      state=next; readError=''; historyLimit=20; draft=null
+      state=next; readError=''; historyLimit=20; draft=null; pendingBackupAt=null
       finished();render();toast('完整账本已恢复')
     } finally {busy=false;reconsiderUpdate()}
   },'确认覆盖并恢复')
@@ -640,7 +650,7 @@ const actions={
   'review-note':id=>noteForm('plan',id),
   'complete-note':id=>commit(next=>{next.notes.find(n=>n.id===id).completedAt=time()},'财富计划已标为完成复盘'),
   'open-goal':id=>{goalToOpen=id;if(page==='goals')navigate();else location.hash='goals'},
-  'check-update':async()=>toast(await checkForUpdate()),csv, backup,
+  'check-update':async()=>toast(await checkForUpdate()),csv, backup, 'confirm-backup':confirmBackup,
   'assistant-tab':id=>{tab=id;render();$(`[data-action=assistant-tab][data-id=${id}]`,view)?.focus()},
   'copy-brief':async()=>{
     const el=$('[name=brief]',dlg)

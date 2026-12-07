@@ -1,16 +1,17 @@
-# 积流 V1.0.1 发布和回滚
+# 积流发布和回滚
 
 ## 正式入口登记
 
-| 项目 | 首发候选 |
+| 项目 | 正式配置 |
 | --- | --- |
 | GitHub Free 专用组织 | `jiliu-ledger` |
 | 唯一公开源代码仓库 | `jiliu-ledger/jiliu-ledger.github.io` |
 | 唯一正式访问地址 | `https://jiliu-ledger.github.io/` |
 | 正式部署环境 | `github-pages` |
-| `JILIU_CANONICAL_URL` | 网页登记的实际 HTTPS 网址，含结尾 `/` |
+| `JILIU_CANONICAL_URL` | `https://jiliu-ledger.github.io/` |
+| V1.0.1 首次成功部署 | `84ef005ea16ce3ae8379d1307a30c1b7d33c70e4` |
 
-首次公开发布需要明确授权。候选名称在实际注册后锁定。使用专用组织 Pages 主机，同一主机保持只托管积流。浏览器按协议、主机和端口隔离数据，共享主机上的不同路径会共享 IndexedDB，因此禁止在同一个正式来源放其他项目。[GitHub Pages 站点地址规则](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [IndexedDB 同源范围](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology)
+首次公开发布已授权并完成，见 [首发部署记录](https://github.com/jiliu-ledger/jiliu-ledger.github.io/actions/runs/47774943726)。主机只托管积流。浏览器按协议、主机和端口隔离数据，共享主机上的不同路径会共享 IndexedDB，因此禁止在同一个正式来源放其他项目。[GitHub Pages 站点地址规则](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [IndexedDB 同源范围](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology)
 
 ## 首次发布，由维护者执行
 
@@ -20,7 +21,7 @@
 
 ## 后续发布
 
-维护者在同仓库修改源码。检查变更、构建指纹并提交。GitHub Actions 对 PR 和 `main` 自动测试，仅 `main` 的通过版本部署到原地址。网页更新只切换应用外壳，继续读同一个账本。部署成功后以测试过的合并提交打对应版本标签并记录简短版本说明。
+维护者在同仓库修改源码。检查变更、构建指纹并提交。GitHub Actions 对 PR 和 `main` 自动测试，以最近一次正式部署的完整源码提交作为实际升级基线。仅 `main` 的通过版本部署到原地址。网页更新只切换应用外壳，继续读同一个账本。线上文件校验成功后记录部署提交、工作流和简短版本说明，使用发布标签标记该提交。
 
 ## 需要回滚程序时
 

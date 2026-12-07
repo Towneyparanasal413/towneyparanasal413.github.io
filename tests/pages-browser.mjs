@@ -51,7 +51,7 @@ for (const name of engines) {
   const url = `${origin}${scope}`
   try {
     // The browser profile is ephemeral. Only these invented values are ever used.
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, acceptDownloads: false })
     const page = await context.newPage()
     page.setDefaultTimeout(20000)
     const requests = []
@@ -77,6 +77,13 @@ for (const name of engines) {
     await dialog.locator('[type=submit]').click()
     await dialog.waitFor({ state: 'hidden' })
     await visible(page, '¥12,345')
+
+    await page.locator('header [data-action=settings]').click()
+    await dialog.getByRole('button', { name: '导出完整备份' }).click()
+    await dialog.getByRole('button', { name: '已保存备份' }).waitFor()
+    await dialog.getByText(/最近备份 暂无/).waitFor()
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+    await visible(page, '给这台设备的账本留一份完整备份。')
 
     // Turning the file server off proves a real offline launch rather than reload
     // from HTTP cache. A new page exercises the same manifest entry point.

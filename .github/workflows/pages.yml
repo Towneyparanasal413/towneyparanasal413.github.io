@@ -20,6 +20,8 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      deployed-checksums: ${{ steps.stage.outputs.checksums }}
     steps:
       - name: Check out reviewed source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -36,7 +38,15 @@ jobs:
         run: node --test tests/*.test.mjs
 
       - name: Stage the hashed static allowlist
-        run: node tools/stage-pages.mjs "$RUNNER_TEMP/jiliu-pages"
+        id: stage
+        run: |
+          node tools/stage-pages.mjs "$RUNNER_TEMP/jiliu-pages"
+          cd "$RUNNER_TEMP/jiliu-pages"
+          {
+            echo 'checksums<<JILIU_CHECKSUMS'
+            sha256sum index.html manifest.webmanifest sw.js shell-release.js
+            echo 'JILIU_CHECKSUMS'
+          } >> "$GITHUB_OUTPUT"
 
       - name: Set up browser-test engines
         run: |
@@ -46,13 +56,20 @@ jobs:
       - name: Verify the hosted entry and offline edits on Chromium and WebKit
         run: node tests/pages-browser.mjs "$RUNNER_TEMP/jiliu-pages"
 
+      - name: Check out the published upgrade baseline
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: 84ef005ea16ce3ae8379d1307a30c1b7d33c70e4 # Published V1.0.1
+          path: .published-baseline
+          persist-credentials: false
+
       - name: Verify automatic upgrades, rollback and IndexedDB on the same URL
         env:
           JILIU_EDGE: google-chrome
           JILIU_SCOPE: /
           JILIU_DATA_BROWSER_DIR: ${{ runner.temp }}
         run: |
-          node tests/upgrade.mjs "$RUNNER_TEMP/jiliu-upgrade" --fixture
+          node tests/upgrade.mjs "$RUNNER_TEMP/jiliu-upgrade" "$GITHUB_WORKSPACE/.published-baseline/app"
           node --test tests/data.test.mjs
 
       - name: Upload verified Pages files
@@ -97,3 +114,33 @@ jobs:
       - name: Publish to the existing permanent Pages site
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Confirm the canonical HTTPS site serves the verified files
+        env:
+          APPROVED_URL: ${{ vars.JILIU_CANONICAL_URL }}
+          EXPECTED_CHECKSUMS: ${{ needs.verify.outputs.deployed-checksums }}
+        run: |
+          cd "$(mktemp -d "$RUNNER_TEMP/jiliu-pages-probe.XXXXXX")"
+          printf '%s\n' "$EXPECTED_CHECKSUMS" > expected.sha256
+
+          fetch() {
+            curl --fail --silent --show-error --proto '=https' \
+              --connect-timeout 5 --max-time 9 --output "$1" "$2"
+          }
+
+          matches_release() {
+            local file
+            for file in index.html manifest.webmanifest sw.js shell-release.js; do
+              fetch "$file" "$APPROVED_URL$file" || return 1
+            done
+            fetch root.html "$APPROVED_URL" && cmp -s index.html root.html &&
+              sha256sum --check expected.sha256
+          }
+
+          # Retry while Pages propagates the release to its public endpoint.
+          for attempt in {1..6}; do
+            if matches_release; then exit 0; fi
+            if (( attempt < 6 )); then sleep 12; fi
+          done
+          printf '%s\n' 'The live site did not serve the expected release.' >&2
+          exit 1

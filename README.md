@@ -1,8 +1,8 @@
-# 积流 V1.0.1 · 私人财富管理与目标助手
+# 积流 V1.0.2 · 私人财富管理与目标助手
 
 用户入口见 [开始使用.md](开始使用.md)。维护约束见 [AGENTS.md](AGENTS.md)。[版本记录](CHANGELOG.md) 与 [最终验收](TEST-RESULTS.md) 随包保存。
 
-V1.0.1 延续 V1.0 的财富、目标、投资、收入分配、GPT 协作和备份功能。手机正式入口采用固定可信 HTTPS。GitHub Pages 只分发公开应用文件和应用更新。财务数据存于浏览器 IndexedDB，更新和备份在本机处理。发布、固定入口、防误发和回滚见 [DEPLOY.md](DEPLOY.md)。Windows 回环离线版保留为备用。
+积流提供财富、目标、投资、收入分配、GPT 协作和备份功能。手机正式入口采用固定可信 HTTPS。GitHub Pages 只分发公开应用文件和应用更新。财务数据存于浏览器 IndexedDB，更新和备份在本机处理。发布、固定入口、防误发和回滚见 [DEPLOY.md](DEPLOY.md)。Windows 回环离线版保留为备用。
 
 ## 选型与许可证核实
 
@@ -33,11 +33,11 @@ node --test tests/*.test.mjs
 $env:JILIU_DATA_BROWSER_DIR = '<数据测试临时目录>'
 node --test tests/data.test.mjs
 node tests/browser.mjs '<端到端测试临时目录>'
-node tests/upgrade.mjs '<升级测试临时目录>' '<V1.0 的 app 目录>'
+node tests/upgrade.mjs '<升级测试临时目录>' '<上一正式版的 app 目录>'
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File tools/Build-Launcher.ps1
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests/phone-certificate.ps1 -Directory '<TLS 测试临时目录>'
-node tools/build-shell.mjs 1.0.1
-node tools/build-shell.mjs 1.0.1 --check
+node tools/build-shell.mjs 1.0.2
+node tools/build-shell.mjs 1.0.2 --check
 ```
 
 Windows 回环和 Edge 兼容回归在含 Windows 启动器的本地开发包运行。`JILIU_EDGE` 可指定 Edge 位置。C# 启动器和证书源码及其测试属于旧 Windows 和局域网备用入口。正式 iPhone 入口使用公开托管提供的 HTTPS，正式发布请使用 `tools/stage-pages.mjs` 输出的受审查静态目录，保留相对资源路径和标准 JavaScript MIME。更改外壳文件后重建指纹清单，发布前检查文件完整性。
