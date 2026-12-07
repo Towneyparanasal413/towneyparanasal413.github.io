@@ -35,7 +35,6 @@ test('0.1.0 数据迁移保留余额、历史原名、未知归因、计划和�
   const old=legacyBackup(), original=structuredClone(old)
   const state=decode(encode(old,at))
   assert.equal(state.version,VERSION)
-  assert.equal(VERSION,3)
   assert.deepEqual(old,original)
   assert.deepEqual({...state,version:2},original)
   assert.deepEqual(decode(encode(state,at)),state)
@@ -48,11 +47,11 @@ test('结构版本 1 只补旧格式缺少的字段，未来版本拒绝导入',
   delete old.settings.theme
   old.accounts.forEach(a=>delete a.balanceAt)
   const state=migrate(old)
-  assert.equal(state.version,3)
+  assert.equal(state.version,VERSION)
   assert.equal(state.lastBackup,null)
   assert.equal(state.settings.theme,'auto')
   assert.equal(state.accounts[0].balanceAt,null)
-  assert.throws(()=>decode(encode({...old,version:4},at)),/版本/)
+  assert.throws(()=>decode(encode({...old,version:VERSION+1},at)),/版本/)
 })
 
 test('导入检查快照合计、账户连续性、最终余额和重复历史变动',()=>{
@@ -154,7 +153,7 @@ test('Edge IndexedDB 实测原位迁移、跨窗口写入冲突、未来账本�
   const profileRoot=path.resolve(process.env.JILIU_DATA_BROWSER_DIR)
   await mkdir(profileRoot,{recursive:true})
   const profile=await mkdtemp(path.join(profileRoot,'edge-data-'))
-  const modules=new Map(await Promise.all(['model.mjs','store.mjs','ledger.mjs'].map(async name=>[
+  const modules=new Map(await Promise.all(['model.mjs','store.mjs','ledger.mjs','portfolio.mjs'].map(async name=>[
     `/${name}`,await readFile(new URL(`../app/${name}`,import.meta.url))
   ])))
   const server=createServer((req,res)=>{
@@ -165,7 +164,8 @@ test('Edge IndexedDB 实测原位迁移、跨窗口写入冲突、未来账本�
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)})
   const address=`http://127.0.0.1:${server.address().port}`
   const executable=process.env.JILIU_EDGE??'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
-  const browser=spawn(executable,[`--user-data-dir=${profile}`,'--remote-debugging-pipe','--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--no-proxy-server','about:blank'],{windowsHide:true,stdio:['ignore','ignore','ignore','pipe','pipe']})
+  const compatibility=process.platform==='win32'?['--edge-skip-compat-layer-relaunch']:[]
+  const browser=spawn(executable,[...compatibility,`--user-data-dir=${profile}`,'--remote-debugging-pipe','--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--no-proxy-server','about:blank'],{windowsHide:true,stdio:['ignore','ignore','ignore','pipe','pipe']})
   const requests=new Map()
   let id=0, buffer='', stopped=null
   function stop(error) {
@@ -220,7 +220,7 @@ test('Edge IndexedDB 实测原位迁移、跨窗口写入冲突、未来账本�
     const raw=`new Promise((resolve,reject)=>{const r=db.transaction('journal','readonly').objectStore('journal').get('state');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})`
     const baseline=legacyBackup()
     await evaluate(left,`(${put})(${JSON.stringify(baseline)})`)
-    assert.deepEqual(await evaluate(left,`(async()=>{const s=await store.readStore(db);return {memory:s.version,disk:(await (${raw})).version}})()`),{memory:3,disk:2})
+    assert.deepEqual(await evaluate(left,`(async()=>{const s=await store.readStore(db);return {memory:s.version,disk:(await (${raw})).version}})()`),{memory:VERSION,disk:2})
     const read=`(async()=>{window.before=await store.readStore(db);return before.rev})()`
     assert.deepEqual(await Promise.all([evaluate(left,read),evaluate(right,read)]),[19,19])
     const write=value=>`(async()=>{const next=structuredClone(before);next.rev++;next.settings.strategy=${JSON.stringify(value)};try {await store.writeStore(db,next,before.rev);return 'saved'} catch (error) {return error.message}})()`
@@ -228,7 +228,7 @@ test('Edge IndexedDB 实测原位迁移、跨窗口写入冲突、未来账本�
     assert.equal(results.filter(x=>x==='saved').length,1)
     assert.equal(results.filter(x=>x.includes('其他窗口')).length,1)
     const winner=await evaluate(left,raw)
-    const retained={...baseline,rev:20,version:3,settings:{...baseline.settings,strategy:results[0]==='saved'?'窗口一':'窗口二'}}
+    const retained={...baseline,rev:20,version:VERSION,settings:{...baseline.settings,strategy:results[0]==='saved'?'窗口一':'窗口二'}}
     assert.deepEqual(winner,retained)
     const future={...winner,version:VERSION+1,rev:21,futureField:'仅新版读取的虚构内容'}
     await evaluate(left,`(${put})(${JSON.stringify(future)})`)
@@ -241,6 +241,21 @@ test('Edge IndexedDB 实测原位迁移、跨窗口写入冲突、未来账本�
     const restored={...winner,rev:1}
     await evaluate(right,`store.writeStore(db,${JSON.stringify(restored)},null)`)
     assert.deepEqual(await evaluate(left,'store.readStore(db)'),restored)
+    const position=await evaluate(right,`(async()=>{
+      const model=await import('/model.mjs'), portfolio=await import('/portfolio.mjs')
+      const next=await store.readStore(db), prior=structuredClone(next.accounts), at='2026-12-03T00:00:00.000Z'
+      portfolio.putPosition(next,{id:'virtual-sec',accountId:'fund',name:'虚构证券',category:'权益',
+        security:{code:'609991',market:'sh',kind:'stock',currency:'CNY'},quantity:1000000,cost:3000,
+        quote:{kind:'manual',price:50000000,date:'2026-12-03',at:null,source:'虚构估值'}},at)
+      portfolio.setPortfolioCash(next,'fund',15000,at)
+      model.snapshot(next,prior,{},at)
+      next.rev++
+      await store.writeStore(db,next,1)
+      return next
+    })()`)
+    assert.equal(position.accounts.find(a=>a.id==='fund').balance,420000)
+    assert.equal(position.holdings.find(h=>h.id==='virtual-sec').value,5000)
+    assert.deepEqual(await evaluate(left,'store.readStore(db)'),position)
   } finally {
     browser.kill()
     server.closeAllConnections()

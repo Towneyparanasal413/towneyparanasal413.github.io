@@ -1,8 +1,8 @@
-# 积流 V1.0.2 · 私人财富管理与目标助手
+# 积流 V1.1 · 私人财富管理与目标助手
 
 用户入口见 [开始使用.md](开始使用.md)。维护约束见 [AGENTS.md](AGENTS.md)。[版本记录](CHANGELOG.md) 与 [最终验收](TEST-RESULTS.md) 随包保存。
 
-积流提供财富、目标、投资、收入分配、GPT 协作和备份功能。手机正式入口采用固定可信 HTTPS。GitHub Pages 只分发公开应用文件和应用更新。财务数据存于浏览器 IndexedDB，更新和备份在本机处理。发布、固定入口、防误发和回滚见 [DEPLOY.md](DEPLOY.md)。Windows 回环离线版保留为备用。
+积流提供财富、目标、投资、收入分配、GPT 协作和备份功能。手机正式入口采用固定可信 HTTPS。GitHub Pages 只分发公开应用文件和应用更新。投资估值可直读审核过的公开行情或基金净值。财务数据存于浏览器 IndexedDB，金额计算和备份在本机处理。发布、固定入口、防误发和回滚见 [DEPLOY.md](DEPLOY.md)。Windows 回环离线版保留为备用。
 
 ## 选型与许可证核实
 
@@ -14,9 +14,11 @@
 | idb | ISC。IndexedDB Promise 封装。积流只有一个账本存储及带修订检查的写入事务，使用原生 IndexedDB。[仓库元数据](https://github.com/jakearchibald/idb/blob/main/package.json) |
 | Playwright | Apache-2.0。调研浏览器回归方案。积流随包附带针对系统 Edge 的无第三方依赖脚本。[许可证](https://github.com/microsoft/playwright/blob/main/LICENSE) |
 
-以上项目用于调研和开发测试。运行时使用静态 HTML、ES Modules、原生 IndexedDB 和 Service Worker。手机走可信 HTTPS，Windows 备用包通过 .NET Framework 的回环入口运行。仓库发布工作流只暂存应用公共资产。正常访问时，GitHub Pages 会处理提供网页所需的连接信息，积流没有数据上传、遥测、外部字体、远程行情或付费 API。[GitHub Pages 访问日志说明](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [PWA 安全上下文](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Tutorials/CycleTracker/Secure_connection)
+以上项目用于调研和开发测试。运行时使用静态 HTML、ES Modules、原生 IndexedDB 和 Service Worker。手机走可信 HTTPS，Windows 备用包通过 .NET Framework 的回环入口运行。仓库发布工作流只暂存应用公共资产。正常访问时，GitHub Pages 会处理提供网页所需的连接信息，积流没有财务数据上传、遥测、外部字体或付费 API。行情读取限定在经审查的公开接口。[GitHub Pages 访问日志说明](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [PWA 安全上下文](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Tutorials/CycleTracker/Secure_connection)
 
 ## 财务与历史口径
+
+- 投资账户可明确改用持仓计价。余额等于本机录入的实际未投资现金与所登记持仓市值之和。留在手填模式的原有账户继续沿用手填总额。价格刷新不作为新增收入。收盘价、披露单位净值、手工估值和折算前保留值分别显示。数据来源与作业边界见 [行情文档](MARKET-DATA.md)。
 
 - 金额使用整数分。净资产 = 各类资产 − 剩余负债。资金用途决定聚合和分配，账户种类用于辨识现金、银行、理财、基金或股票等品类。资产配置占比以资产总额为分母。
 - 更新余额时保存全量账户快照。后续标记收入或支出时，只确认明示金额。剩余差额保留为待核对。期初录入和双端账户转移分别统计；偿还贷款本金同时减少现金和负债。已完成转账才使用双端入口。
@@ -36,10 +38,10 @@ node tests/browser.mjs '<端到端测试临时目录>'
 node tests/upgrade.mjs '<升级测试临时目录>' '<上一正式版的 app 目录>'
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File tools/Build-Launcher.ps1
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests/phone-certificate.ps1 -Directory '<TLS 测试临时目录>'
-node tools/build-shell.mjs 1.0.2
-node tools/build-shell.mjs 1.0.2 --check
+node tools/build-shell.mjs 1.1.0
+node tools/build-shell.mjs 1.1.0 --check
 ```
 
 Windows 回环和 Edge 兼容回归在含 Windows 启动器的本地开发包运行。`JILIU_EDGE` 可指定 Edge 位置。C# 启动器和证书源码及其测试属于旧 Windows 和局域网备用入口。正式 iPhone 入口使用公开托管提供的 HTTPS，正式发布请使用 `tools/stage-pages.mjs` 输出的受审查静态目录，保留相对资源路径和标准 JavaScript MIME。更改外壳文件后重建指纹清单，发布前检查文件完整性。
 
-IndexedDB 数据库名称 `jiliu-wealth`、对象存储 `journal`、记录键 `state` 保持不变。V1.0 的账本结构版本为 3，支持读取旧版本 1、2。读取旧账本时先在内存迁移，首次成功保存时以单笔事务落盘。恢复是显式覆盖，也使用本机修订号检查。浏览器的严格持久化是写入提示，应用可请求浏览器保留存储，并通过用户备份应对清理或回收。[IndexedDB 持久化语义](https://www.w3.org/TR/IndexedDB-3/#dom-idbtransactiondurability-strict) · [WebKit 存储政策](https://webkit.org/blog/14403/updates-to-storage-policy/)
+IndexedDB 数据库名称 `jiliu-wealth`、对象存储 `journal`、记录键 `state` 保持不变。账本结构版本为 4，支持读取旧版本 1、2、3。读取旧账本时先在内存迁移，首次成功保存时以单笔事务落盘。恢复是显式覆盖，也使用本机修订号检查。浏览器的严格持久化是写入提示，应用可请求浏览器保留存储，并通过用户备份应对清理或回收。[IndexedDB 持久化语义](https://www.w3.org/TR/IndexedDB-3/#dom-idbtransactiondurability-strict) · [WebKit 存储政策](https://webkit.org/blog/14403/updates-to-storage-policy/)

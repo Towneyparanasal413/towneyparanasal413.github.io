@@ -10,6 +10,7 @@
 | 正式部署环境 | `github-pages` |
 | `JILIU_CANONICAL_URL` | `https://jiliu-ledger.github.io/` |
 | V1.0.1 首次成功部署 | `84ef005ea16ce3ae8379d1307a30c1b7d33c70e4` |
+| V1.0.2 升级基线 | `70c7e0514d99fa87256b0db44afb43cfe7e5d141` |
 
 首次公开发布已授权并完成，见 [首发部署记录](https://github.com/jiliu-ledger/jiliu-ledger.github.io/actions/runs/47774943726)。主机只托管积流。浏览器按协议、主机和端口隔离数据，共享主机上的不同路径会共享 IndexedDB，因此禁止在同一个正式来源放其他项目。[GitHub Pages 站点地址规则](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages) · [IndexedDB 同源范围](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology)
 
@@ -27,4 +28,4 @@
 
 使用最近一个运行稳定的标签。创建修复分支，从该标签还原需要回滚的应用逻辑，保留当前账本读取、写入、校验、迁移及相关兼容代码。指定比当前线上更高的新维护版本号，重建应用指纹，在旧账本和当前正式账本结构上通过测试后合并和部署。以修复版的正常更新通知交付，保持同一网址和图标。这种方式允许回滚界面或业务行为，并保留新版本已经写入的账本数据。若旧业务与新数据结构不兼容，先做最小适配或前向修复再发布。
 
-持续固定依赖该组织、仓库和托管配置。Windows 离线备用包单独保留。网站恢复、重新部署或程序回滚都不应提示用户清站点数据。月度或换机独立备份由用户在本机保存。
+持续固定依赖该组织、仓库和托管配置。Windows 离线备用包单独保留。行情直读与静态应用发布相互独立，见 [行情文档](MARKET-DATA.md)。网站恢复、重新部署或程序回滚都不应提示用户清站点数据。月度或换机独立备份由用户在本机保存。

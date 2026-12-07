@@ -18,6 +18,8 @@ internal static class Serve
         {"ui.mjs", "text/javascript; charset=utf-8"}, {"model.mjs", "text/javascript; charset=utf-8"},
         {"store.mjs", "text/javascript; charset=utf-8"}, {"demo.mjs", "text/javascript; charset=utf-8"},
         {"offline.mjs", "text/javascript; charset=utf-8"}, {"focus.mjs", "text/javascript; charset=utf-8"},
+        {"market.mjs", "text/javascript; charset=utf-8"}, {"nav.mjs", "text/javascript; charset=utf-8"},
+        {"portfolio.mjs", "text/javascript; charset=utf-8"}, {"quotes.mjs", "text/javascript; charset=utf-8"},
         {"planning.mjs", "text/javascript; charset=utf-8"}, {"ledger.mjs", "text/javascript; charset=utf-8"},
         {"backup.mjs", "text/javascript; charset=utf-8"}, {"sw.js", "text/javascript; charset=utf-8"},
         {"shell-release.js", "text/javascript; charset=utf-8"}, {"manifest.webmanifest", "application/manifest+json"},

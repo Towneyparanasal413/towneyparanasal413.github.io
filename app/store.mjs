@@ -1,5 +1,6 @@
 import { empty,VERSION,MAX,kinds,goalKinds,terms,risks,incomeKinds,recordKinds,keys,sum,totals } from './model.mjs'
 import { flowKinds } from './ledger.mjs'
+import { securityKey, tracked, validPositionHolding, validTradeRecord } from './portfolio.mjs'
 
 export const BACKUP_MAX_BYTES = 64*1024*1024
 const format = 'jiliu-wealth-backup'
@@ -89,15 +90,32 @@ export function validate(s) {
   const f=s.settings
   if (!object(f)||!optional(f.monthly,number)||!optional(f.due,number)||!number(f.emergencyMonths,1,24)||!decimal(f.highApr,100)||!optional(f.targetInvest,v=>decimal(v,100))||!member(risks,f.risk)||!str(f.strategy,4000)||!['auto','light','dark'].includes(f.theme)) fail('财务参数')
   if (!rows(s.accounts,a=>balanceRow(a)&&optional(a.apr,v=>decimal(v,300))&&optional(a.minimum,number)&&optional(a.balanceAt,timestamp)&&
-    (a.instrument===undefined||instruments.includes(a.instrument))&&(a.reviewedAt===undefined||optional(a.reviewedAt,timestamp))) || s.accounts.length>1000) fail('账户')
+    (a.instrument===undefined||instruments.includes(a.instrument))&&(a.reviewedAt===undefined||optional(a.reviewedAt,timestamp))&&
+    (!tracked(a)||(a.kind==='invest'&&number(a.portfolioCash)))) || s.accounts.length>1000) fail('账户')
   const accounts=new Map(s.accounts.map(a=>[a.id,a]))
   const account=(aid,kind)=>accounts.has(aid)&&(!kind||accounts.get(aid).kind===kind)
   if (!validHistory(s.snapshots,accounts)) fail('资产历史')
   if (!rows(s.goals,g=>named(g.name)&&member(goalKinds,g.kind)&&member(terms,g.term)&&number(g.target,1)&&number(g.current)&&optional(g.monthly,number)&&optional(g.due,date)&&typeof g.priority==='boolean'&&
     (g.kind==='account'?account(g.accountId):g.accountId===null)&&rows(g.tasks,t=>named(t.name)&&typeof t.done==='boolean')&&(g.kind==='tasks'?g.tasks.length>0:g.tasks.length===0)&&
     optional(g.achievement,a=>object(a)&&timestamp(a.at)&&named(a.name)&&member(goalKinds,a.kind)&&number(a.target,1)))) fail('目标')
-  if (!rows(s.holdings,h=>account(h.accountId,'invest')&&named(h.name)&&named(h.category)&&number(h.value)&&timestamp(h.at))) fail('持仓')
-  if (!rows(s.records,r=>account(r.accountId,'invest')&&date(r.date)&&member(recordKinds,r.kind)&&optional(r.amount,number)&&str(r.note,1000))) fail('投资记录')
+  if (!rows(s.holdings,h=>account(h.accountId,'invest')&&named(h.name)&&named(h.category)&&timestamp(h.at)&&
+    (h.position===undefined?number(h.value):validPositionHolding(h)))) fail('持仓')
+  const managedBalances=new Map(s.accounts.filter(tracked).map(a=>[a.id,a.portfolioCash]))
+  const holdings=new Map(s.holdings.map(h=>[h.id,h]))
+  const securities=new Set()
+  for(const holding of s.holdings) {
+    if (holding.position) {
+      const key=holding.accountId+':'+securityKey(holding.position.security)
+      if (securities.has(key)) fail('重复持仓')
+      securities.add(key)
+    }
+    if (!managedBalances.has(holding.accountId)) continue
+    if (holding.value===null) fail('自动估值账户中的未估值持仓')
+    managedBalances.set(holding.accountId,managedBalances.get(holding.accountId)+holding.value)
+  }
+  if ([...managedBalances].some(([aid,balance])=>accounts.get(aid).balance!==balance)) fail('自动估值账户的余额')
+  if (!rows(s.records,r=>account(r.accountId,'invest')&&date(r.date)&&member(recordKinds,r.kind)&&optional(r.amount,number)&&str(r.note,1000)&&
+    (r.trade===undefined?!['sip','split'].includes(r.kind):validTradeRecord(r,holdings.get(r.trade?.holdingId))))) fail('投资记录')
   if (!rows(s.notes,n=>timestamp(n.at)&&named(n.title)&&str(n.text,12000)&&n.text.trim().length>0&&
     (n.kind===undefined||['analysis','plan'].includes(n.kind))&&(n.reviewOn===undefined||optional(n.reviewOn,date))&&
     (n.completedAt===undefined||optional(n.completedAt,timestamp)))) fail('建议与计划')
@@ -127,7 +145,8 @@ export function migrate(s) {
     const fields=empty()
     s={...fields,...s,version:2,settings:{...fields.settings,...s.settings},accounts:Array.isArray(s.accounts)?s.accounts.map(a=>({balanceAt:null,...a})):s.accounts}
   }
-  if (s?.version===2) s={...s,version:VERSION}
+  if (s?.version===2) s={...s,version:3}
+  if (s?.version===3) s={...s,version:4}
   if (s?.version!==VERSION) throw Error('账本版本暂不支持，请使用能够读取该版本的积流。')
   return validate(s)
 }

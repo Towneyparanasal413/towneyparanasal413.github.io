@@ -1,13 +1,13 @@
 import {attributeFlow,cashFlowSummary,flowKinds} from './ledger.mjs'
 
-export const VERSION = 3
+export const VERSION = 4
 export const MAX = 999999999999
 export const kinds = { daily:'日常现金', emergency:'应急资金', short:'短期储蓄', invest:'长期投资', debt:'负债' }
 export const incomeKinds = { salary:'月度工资', bonus:'一次性奖金／补发', other:'其他收入' }
 export const goalKinds = { net:'净资产', emergency:'应急资金', account:'指定账户', debt:'偿还负债', manual:'手动金额', tasks:'任务清单' }
 export const terms = { short:'短期', medium:'中期', long:'长期' }
 export const risks = { unknown:'未填写', cautious:'稳健', balanced:'均衡', growth:'进取' }
-export const recordKinds = { buy:'买入', sell:'卖出', dividend:'分红', fee:'费用', note:'笔记' }
+export const recordKinds = { buy:'买入', sell:'卖出', sip:'定投', dividend:'分红', split:'份额折算', fee:'费用', note:'笔记' }
 export const keys = ['living','near','reserve','debt','goal','invest','hold']
 export const uid = () => globalThis.crypto.randomUUID?.() ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), x=>x.toString(16).padStart(2,'0')).join('')
 export const today = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`
@@ -89,16 +89,17 @@ export function exposure(state) {
   const groups=new Map(), positions=new Map(), stale=[]
   let covered=0
   for (const account of state.accounts.filter(a=>a.kind==='invest')) {
-    const holdings=state.holdings.filter(h=>h.accountId===account.id)
+    const holdings=state.holdings.filter(h=>h.accountId===account.id&&h.value!==null)
     const value=sum(holdings.map(h=>h.value))
-    if (holdings.length && (value>account.balance || holdings.some(h=>account.balanceAt && h.at<account.balanceAt))) {
+    if (account.portfolioCash===undefined && holdings.length && (value>account.balance || holdings.some(h=>account.balanceAt && h.at<account.balanceAt))) {
       stale.push(account.name)
       continue
     }
     covered+=value
     for (const h of holdings) {
       groups.set(h.category,(groups.get(h.category)??0)+h.value)
-      const position=h.name.normalize('NFKC').trim().toLocaleLowerCase('zh-CN')
+      const security=h.position?.security
+      const position=security?[security.market,security.code].join(':'):h.name.normalize('NFKC').trim().toLocaleLowerCase('zh-CN')
       const existing=positions.get(position)
       positions.set(position,{name:existing?.name??h.name,value:(existing?.value??0)+h.value})
     }
@@ -136,7 +137,7 @@ export function makeBrief(state, question='', aliases=true, detailed=false) {
   const holdings=state.holdings.slice(0,detailed?100:30).map((h,i)=>`${label(h.name,`持仓 ${i+1}`)} ${h.category} ${money(h.value)}（${account(h.accountId)}，${today(new Date(h.at))}）`)
   const list=(name,items)=>items.length?`${name}\n${items.join('\n')}`:`${name}｜暂无`
   return [
-    '请基于以下本人手工维护的人民币数据，提出可执行的财富管理建议。先说明缺失数据和假设，区分现金流与投资盈亏。无实时行情时不要估算行情、收益率或给出确定性承诺。',
+    '请基于以下本人维护的人民币数据，提出可执行的财富管理建议。先说明缺失数据和假设，区分现金流与投资盈亏。估值可能采用最近有效行情或手工输入，请按记录日期解读，不要补造行情、收益率或给出确定性承诺。',
     `快照日期 ${today()}｜${state.accounts.length?`净资产 ${money(t.net)}，现金 ${money(t.cash)}（日常 ${money(t.daily)}，应急 ${money(t.emergency)}，短期 ${money(t.short)}），长期投资 ${money(t.invest)}，负债 ${money(t.debt)}`:'尚未填写账户'}`,
     `参数｜每月必要生活费 ${money(s.monthly)}，未来 90 天近期用款 ${money(s.due)}，应急目标 ${s.emergencyMonths} 个月，高成本阈值 ${s.highApr}%，投资目标占总资产 ${s.targetInvest==null?'待补充':`${s.targetInvest}%`}，风险偏好 ${risks[s.risk]}。`,
     `个人策略｜${s.strategy||'待补充'}`,

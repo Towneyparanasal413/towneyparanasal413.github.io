@@ -85,6 +85,108 @@ for (const name of engines) {
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
     await visible(page, '给这台设备的账本留一份完整备份。')
 
+    // Use a fixed public symbol and synthetic prices. The approved origin may
+    // receive only that symbol and non-private filters, never portfolio values.
+    const historyPath='/api/public/stock_cn_a_history'
+    let quoted=1.2
+    const now=Date.now()+8*60*60*1000
+    const navDate=new Date(now-86400000).toISOString().slice(0,10)
+    let publicRequests=0
+    function checkMarketRequest({url,method,body,cookie,referer}){
+      const endpoint=new URL(url)
+      assert.equal(endpoint.pathname,historyPath)
+      assert.equal(method,'GET')
+      assert.equal(body,null)
+      assert.equal(cookie,undefined)
+      assert.equal(referer,undefined)
+      assert.deepEqual([...endpoint.searchParams.keys()].sort(),['adjustment','end_date','frequency','start_date','symbol','timeout'])
+      assert.equal(endpoint.searchParams.get('symbol'),'600900.SH')
+      assert.equal(endpoint.searchParams.get('adjustment'),'none')
+      publicRequests++
+    }
+    if(name==='chromium'){
+      await context.route('https://quantsource.cc/api/public/**',async route=>{
+        const request=route.request()
+        checkMarketRequest({url:request.url(),method:request.method(),body:request.postData(),
+          cookie:request.headers().cookie,referer:request.headers().referer})
+        await route.fulfill({json:{data:[{symbol:'600900.SH',name:'虚构验收证券',trade_date:navDate,close:quoted}],
+          meta:{interface:'stock_cn_a_history',api_version:'2',data_status:'complete',row_count:1,
+            units:{close:'CNY'},timezone:'Asia/Shanghai'}},headers:{'access-control-allow-origin':'*'}})
+      })
+    } else {
+      // WebKit network routing does not see unmatched cross-origin requests
+      // from an installed worker client. Mock only the approved GET boundary.
+      await page.evaluate(({historyPath,navDate})=>{
+        const original=window.fetch
+        const fixture=window.jiliuTestQuote={price:1.2,calls:[]}
+        window.fetch=function(input,init){
+          const url=new URL(input,location.href)
+          if(url.origin!=='https://quantsource.cc'||url.pathname!==historyPath)return original.apply(this,arguments)
+          fixture.calls.push({url:url.href,method:init?.method,body:init?.body??null,
+            credentials:init?.credentials,referrerPolicy:init?.referrerPolicy,headerNames:Object.keys(init?.headers??{})})
+          return Promise.resolve(new Response(JSON.stringify({
+            data:[{symbol:'600900.SH',name:'虚构验收证券',trade_date:navDate,close:fixture.price}],
+            meta:{interface:'stock_cn_a_history',api_version:'2',data_status:'complete',row_count:1,units:{close:'CNY'},timezone:'Asia/Shanghai'}
+          }),{headers:{'content-type':'application/json'}}))
+        }
+      },{historyPath,navDate})
+    }
+    await page.locator('nav a[href="#accounts"]').click()
+    await page.getByRole('button',{name:'添加账户',exact:true}).click()
+    await dialog.locator('[name=name]').fill('虚构验收投资账户')
+    await dialog.locator('[name=kind]').selectOption('invest')
+    await dialog.locator('[name=balance]').fill('120')
+    await dialog.locator('[type=submit]').click()
+    await dialog.waitFor({state:'hidden'})
+    await page.getByRole('button',{name:'添加证券或基金'}).click()
+    await dialog.getByRole('button',{name:'直接输入代码'}).click()
+    await dialog.locator('[name=code]').fill('600900')
+    await dialog.locator('[name=name]').fill('虚构验收证券')
+    await dialog.getByRole('button',{name:'继续',exact:true}).click()
+    try { await page.getByText(/最近未复权收盘价/).waitFor({timeout:18000}) }
+    catch (error) {
+      const detail=await dialog.locator('#quote-preview').textContent()
+      throw Error('Market preview missing in '+name+', requests='+publicRequests+', preview='+detail,{cause:error})
+    }
+    await dialog.locator('[name=quantity]').fill('100')
+    await dialog.locator('[name=cost]').fill('80')
+    await dialog.locator('[name=track]').check()
+    await dialog.locator('[name=cash]').fill('0')
+    await dialog.locator('[type=submit]').click()
+    await dialog.waitFor({state:'hidden'})
+    await visible(page,'虚构验收证券')
+    await page.getByText(/持仓盈亏.*40/).waitFor()
+    await page.locator('nav a[href="#home"]').click()
+    await visible(page,'¥12,465')
+
+    quoted=1.5
+    if(name==='webkit')await page.evaluate(value=>{window.jiliuTestQuote.price=value},quoted)
+    await page.getByRole('button',{name:'刷新行情',exact:true}).click()
+    await visible(page,'¥12,495')
+    const stored=await page.evaluate(async()=>{
+      const storage=await import('./store.mjs')
+      const db=await storage.openStore()
+      try {return await storage.readStore(db)}finally{db.close()}
+    })
+    assert.equal(stored.accounts.find(a=>a.name==='虚构验收投资账户').balance,15000)
+    assert.equal(stored.snapshots.length,3)
+    assert.equal(stored.snapshots.at(-1).changes[0].type,'market')
+    assert.equal(stored.snapshots.at(-1).changes[0].gain,3000)
+    const blocked=await page.evaluate(async()=>{
+      try{await fetch('https://quantsource.cc/api/public/not-approved');return false}
+      catch{return true}
+    })
+    assert.ok(blocked)
+    if(name==='webkit'){
+      for(const call of await page.evaluate(()=>window.jiliuTestQuote.calls)){
+        assert.equal(call.credentials,'omit')
+        assert.equal(call.referrerPolicy,'no-referrer')
+        assert.deepEqual(call.headerNames,['Accept'])
+        checkMarketRequest(call)
+      }
+    }
+    assert.equal(publicRequests,2)
+
     // Turning the file server off proves a real offline launch rather than reload
     // from HTTP cache. A new page exercises the same manifest entry point.
     await disableServer(server)
@@ -92,20 +194,23 @@ for (const name of engines) {
     const offline = await context.newPage()
     offline.on('pageerror', error => errors.push(error.message))
     await offline.goto(`${url}index.html#home`)
-    await visible(offline, '¥12,345')
+    await visible(offline, '¥12,495')
     await offline.locator('main [data-action=balances]').click()
     const update = offline.locator('dialog[open]')
     await update.locator('[name=balance_0]').fill('12346')
     await update.locator('[type=submit]').click()
     await update.waitFor({ state: 'hidden' })
     await offline.reload()
-    await visible(offline, '¥12,346')
+    await visible(offline, '¥12,496')
 
     assert.deepEqual(errors, [])
-    assert.ok(requests.every(item => new URL(item.url).origin === origin && item.method === 'GET'),
-      'Page requests must stay on the static origin and must never write over the network.')
+    assert.ok(requests.every(item => {
+      const requested=new URL(item.url)
+      return item.method==='GET'&&(requested.origin===origin||
+        requested.origin==='https://quantsource.cc'&&requested.pathname===historyPath)
+    }), 'Only same-origin static assets and approved market GETs should be requested.')
     await context.close()
-    console.log(`PASS ${name} under ${scope}: verified PWA scope, narrow layout, no remote/POST requests, offline persisted edits.`)
+    console.log(`PASS ${name} under ${scope}: verified PWA scope, narrow layout, public quote GET privacy, automatic valuation, offline persisted edits.`)
   } finally {
     if (server.listening) await disableServer(server)
     await browser.close()

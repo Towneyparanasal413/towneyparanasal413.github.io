@@ -7,8 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 // requires an explicit code review here and a matching offline-shell update.
 export const publicFiles = Object.freeze([
   'demo.mjs', 'focus.mjs', 'icon-192.png', 'icon-512.png', 'index.html',
-  'ledger.mjs', 'manifest.webmanifest', 'model.mjs', 'offline.mjs', 'planning.mjs',
-  'shell-release.js', 'store.mjs', 'style.css', 'sw.js', 'ui.mjs'
+  'ledger.mjs', 'manifest.webmanifest', 'market.mjs', 'model.mjs', 'nav.mjs', 'offline.mjs',
+  'planning.mjs', 'portfolio.mjs', 'quotes.mjs', 'shell-release.js', 'store.mjs', 'style.css', 'sw.js', 'ui.mjs'
 ])
 
 const shellFiles = publicFiles.filter(name => !['sw.js', 'shell-release.js'].includes(name))

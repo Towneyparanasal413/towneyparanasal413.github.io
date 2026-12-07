@@ -178,11 +178,16 @@ const updateProbe=`(async()=>{
 const controller="Boolean(navigator.serviceWorker.controller)"
 const fromLedger=`(async()=>{
   const store=await import('./store.mjs'), db=await store.openStore()
+  try { return await store.readStore(db) } finally {db.close()}
+})()`
+const rawLedger=`(async()=>{
+  const store=await import('./store.mjs'), db=await store.openStore()
   try {
-    const ledger=await store.readStore(db)
-    return {balance:ledger.accounts[0]?.balance, snapshots:ledger.snapshots.map(s=>s.totals.net),
-      goal:ledger.goals[0]?.achievement?.name, theme:ledger.settings.theme, strategy:ledger.settings.strategy,
-      revision:ledger.rev, schema:ledger.version}
+    return await new Promise((resolve,reject)=>{
+      const request=db.transaction('journal','readonly').objectStore('journal').get('state')
+      request.onsuccess=()=>resolve(request.result)
+      request.onerror=()=>reject(request.error)
+    })
   } finally {db.close()}
 })()`
 const waiting='(async()=>Boolean((await navigator.serviceWorker.getRegistration())?.waiting))()'
@@ -208,15 +213,27 @@ try {
   await evaluate(first,`(async()=>{
     const model=await import('./model.mjs'), store=await import('./store.mjs')
     const db=await store.openStore(), ledger=model.empty()
-    ledger.accounts.push({id:'upgrade-fixture',name:'虚构旧账户',kind:'daily',balance:432100,apr:null,minimum:null,balanceAt:model.time()})
+    const at=model.time()
+    ledger.accounts.push(
+      {id:'upgrade-fixture',name:'虚构旧账户',kind:'daily',balance:432100,apr:null,minimum:null,balanceAt:at},
+      {id:'upgrade-investment',name:'虚构旧投资账户',kind:'invest',balance:75000,apr:null,minimum:null,balanceAt:at}
+    )
+    ledger.holdings.push({id:'upgrade-holding',accountId:'upgrade-investment',name:'虚构旧持仓',category:'测试基金',value:65000,at})
     ledger.goals.push({id:'upgrade-goal',name:'虚构旧目标',kind:'net',term:'short',target:100000,current:0,monthly:null,due:null,
       priority:false,accountId:null,tasks:[],achievement:null})
     ledger.settings.theme='dark';ledger.settings.strategy='原有虚构配置'
     model.snapshot(ledger,[],{},model.time());model.awardGoals(ledger,model.time());ledger.rev++
     await store.writeStore(db,ledger,0);db.close()
   })()`)
-  const original=await evaluate(first,fromLedger)
-  assert.deepEqual(original,{balance:432100,snapshots:[432100],goal:'虚构旧目标',theme:'dark',strategy:'原有虚构配置',revision:1,schema:3})
+  const original=await evaluate(first,rawLedger)
+  assert.deepEqual(await evaluate(first,fromLedger),original)
+  if(previousRelease.version==='1.0.2')assert.equal(original.version,3,'Published V1.0.2 must create a schema 3 ledger.')
+  assert.equal(original.rev,1)
+  assert.deepEqual(original.accounts.map(a=>a.balance),[432100,75000])
+  assert.deepEqual(original.snapshots.map(s=>s.totals.net),[507100])
+  assert.equal(original.goals[0].achievement.name,'虚构旧目标')
+  assert.equal(original.settings.theme,'dark')
+  assert.equal(original.settings.strategy,'原有虚构配置')
   served=corrupt
   assert.equal(await evaluate(first,updateProbe),'redundant')
   const previousCaches=await evaluate(first,'caches.keys()')
@@ -239,7 +256,11 @@ try {
   const installed=await evaluate(upgraded,'caches.keys()')
   assert.equal(installed.length,1)
   assert.ok(installed[0].endsWith(cacheSuffix(currentRelease)))
-  assert.deepEqual(await evaluate(upgraded,fromLedger),original)
+  const schema=await evaluate(upgraded,`import('./model.mjs').then(model=>model.VERSION)`)
+  if(checkedOutRelease.version==='1.1.0')assert.equal(schema,4,'V1.1.0 must read schema 4.')
+  const migrated={...original,version:schema}
+  assert.deepEqual(await evaluate(upgraded,fromLedger),migrated,'Migration must retain the entire prior ledger.')
+  assert.deepEqual(await evaluate(upgraded,rawLedger),original,'Opening the upgrade must not write the migrated schema.')
 
   await beginServing()
   served=withdrawn
@@ -254,14 +275,26 @@ try {
   await until(()=>evaluate(upgraded,waiting),'online event to stage the new release without manual update')
   assert.equal(await evaluate(upgraded,'document.body.dataset.upgradeProbe'),undefined)
   assert.equal(await evaluate(upgraded,`document.querySelector('dialog[open] [name=balance_0]').value`),'4567')
-  assert.deepEqual(await evaluate(upgraded,fromLedger),original)
+  assert.deepEqual(await evaluate(upgraded,fromLedger),migrated)
+  assert.deepEqual(await evaluate(upgraded,rawLedger),original,'Staging an update and editing an unsaved field must not write the schema.')
 
   const parallel=await tab('#goals')
   await until(()=>evaluate(parallel,currentPage(currentRelease.version)),'second app window ready')
   await front(upgraded)
   await evaluate(upgraded,`document.querySelector('dialog[open] button[type=submit]').click()`)
-  const changed={...original,balance:456700,snapshots:[432100,456700],revision:2}
-  await until(async()=>JSON.stringify(await evaluate(upgraded,fromLedger))===JSON.stringify(changed),'pending edit commits before update')
+  await until(async()=>(await evaluate(upgraded,rawLedger)).rev===original.rev+1,'pending edit commits before update')
+  const changed=await evaluate(upgraded,rawLedger)
+  assert.equal(changed.version,schema,'First save must persist the supported schema.')
+  assert.deepEqual(changed.accounts.map(a=>a.balance),[456700,75000])
+  const {balance, balanceAt, reviewedAt, ...editedAccount}=changed.accounts[0]
+  const {balance:oldBalance, balanceAt:oldBalanceAt, reviewedAt:oldReviewedAt, ...originalAccount}=original.accounts[0]
+  assert.deepEqual(editedAccount,originalAccount)
+  assert.deepEqual(changed.accounts[1],original.accounts[1])
+  assert.deepEqual(changed.snapshots[0],original.snapshots[0])
+  assert.deepEqual(changed.snapshots.map(s=>s.totals.net),[507100,531700])
+  assert.deepEqual(changed.settings,original.settings)
+  assert.deepEqual(changed.goals,original.goals)
+  assert.deepEqual(changed.holdings,original.holdings)
   await sleep(700)
   assert.equal(await evaluate(upgraded,'document.body.dataset.upgradeProbe'),undefined)
   assert.ok(await evaluate(upgraded,waiting))
@@ -272,21 +305,47 @@ try {
   await until(()=>evaluate(upgraded,cached),'new release reports complete cache')
   assert.ok(await evaluate(upgraded,currentPage(nextVersion)))
   assert.deepEqual(await evaluate(upgraded,fromLedger),changed)
+  assert.deepEqual(await evaluate(upgraded,rawLedger),changed)
+
+  // Give rollback genuine portfolio records written through the candidate's accounting API.
+  await evaluate(upgraded,`(async()=>{
+    const model=await import('./model.mjs'), store=await import('./store.mjs'), portfolio=await import('./portfolio.mjs')
+    const db=await store.openStore()
+    try {
+      const ledger=await store.readStore(db), expected=ledger.rev, at=model.time()
+      const holding=ledger.holdings[0]
+      portfolio.putPosition(ledger,{...holding,security:{market:'fund',code:'000001',kind:'fund',currency:'CNY'},
+        quantity:portfolio.parseUnits('20'),cost:64000,
+        quote:{kind:'manual',price:portfolio.parseUnits('32.5'),date:at.slice(0,10),at:null,source:'升级测试虚构净值'}},at)
+      portfolio.setPortfolioCash(ledger,'upgrade-investment',10000,at)
+      ledger.rev++
+      await store.writeStore(db,ledger,expected)
+    } finally {db.close()}
+  })()`)
+  const withPortfolio=await evaluate(upgraded,rawLedger)
+  assert.equal(withPortfolio.version,schema)
+  assert.equal(withPortfolio.accounts[1].portfolioCash,10000)
+  assert.equal(withPortfolio.holdings[0].position.quantity,20000000)
+  assert.equal(withPortfolio.holdings[0].value,65000)
+  assert.deepEqual(withPortfolio.snapshots,changed.snapshots)
+  assert.deepEqual(withPortfolio.settings,changed.settings)
 
   served=rollback
   await evaluate(upgraded,online)
   await until(async()=>await evaluate(upgraded,`document.body?.dataset.upgradeProbe===undefined`)&&await evaluate(upgraded,currentPage(rollbackVersion)),'rollback on the same entry under a newer version')
   await until(()=>evaluate(upgraded,cached),'rolled-back shell ready')
   assert.equal(await evaluate(upgraded,'document.body.dataset.upgradeProbe'),undefined)
-  assert.deepEqual(await evaluate(upgraded,fromLedger),changed)
+  assert.deepEqual(await evaluate(upgraded,fromLedger),withPortfolio)
+  assert.deepEqual(await evaluate(upgraded,rawLedger),withPortfolio)
   assert.equal((await evaluate(upgraded,'caches.keys()')).length,1)
   await stopServing()
   await send('Page.reload',{ignoreCache:false},upgraded.sessionId)
   await until(()=>evaluate(upgraded,cached),'offline relaunch after rollback')
-  assert.deepEqual(await evaluate(upgraded,fromLedger),changed)
+  assert.deepEqual(await evaluate(upgraded,fromLedger),withPortfolio)
+  assert.deepEqual(await evaluate(upgraded,rawLedger),withPortfolio)
   await close(upgraded)
   const candidate=unchanged?' (simulated version, published assets)':''
-  console.log(`PASS (${base}, ${previousRelease.version} → ${currentRelease.version}${candidate} → ${nextVersion} → ${rollbackVersion} rollback): corrupt and incomplete releases rejected, ledger retained, offline startup, online auto update, active edit/multiple window guards, and offline relaunch.`)
+  console.log(`PASS (${base}, ${previousRelease.version} → ${currentRelease.version}${candidate} → ${nextVersion} → ${rollbackVersion} rollback): corrupt and incomplete releases rejected, raw schema ${original.version} preserved until first save, schema ${schema} and portfolio retained through automatic update, rollback, and offline relaunch.`)
 } finally {
   browser.kill()
   await stopServing()
