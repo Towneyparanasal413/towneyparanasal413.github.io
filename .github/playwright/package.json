@@ -1,8 +1,0 @@
-{
-  "name": "jiliu-pages-checks",
-  "version": "1.0.0",
-  "private": true,
-  "devDependencies": {
-    "playwright-core": "1.65.0"
-  }
-}
